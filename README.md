@@ -9,11 +9,11 @@ ZEN-explorer is the frontend of the [ZEN-garden](https://github.com/ZEN-universe
 ZEN-explorer is the **frontend**. It always needs a running **ZEN-temple** API
 (the backend) to fetch data from.
 
-| Your goal                                          | Follow                                                                                                     |
-| ------------------------------------------------- | ------------------------------------------------------------------------------------------------------- |
-| **Just visualize solutions** (no coding)          | [ZEN-temple → Quick start](https://github.com/ZEN-universe/ZEN-temple#-quick-start). ZEN-explorer ships inside the released `zen-temple` package. |
-| **Develop ZEN-explorer** (this repo)              | [Development](#-development) below – run this repo's dev server plus a ZEN-temple API.                    |
-| **Develop only ZEN-temple** (the backend)         | [ZEN-temple → Backend development](https://github.com/ZEN-universe/ZEN-temple#-backend-development).       |
+| Your goal                                 | Follow                                                                                                                                            |
+| ----------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **Just visualize solutions** (no coding)  | [ZEN-temple → Quick start](https://github.com/ZEN-universe/ZEN-temple#-quick-start). ZEN-explorer ships inside the released `zen-temple` package. |
+| **Develop ZEN-explorer** (this repo)      | [Development](#-development) below – run this repo's dev server plus a ZEN-temple API.                                                            |
+| **Develop only ZEN-temple** (the backend) | [ZEN-temple → Backend development](https://github.com/ZEN-universe/ZEN-temple#-backend-development).                                              |
 
 ### Which shell / terminal?
 
