@@ -1,5 +1,12 @@
 # Changelog
 
+## v0.9.16 (2026-12-04)
+
+- format README to fix the linter workflow
+- comment out e2e tests that use the removed dataset
+- rework energy system sankey diagram layout
+- add code-workspace to the gitignore
+
 ## v0.9.15 (2026-09-07)
 
 - fix carrier selection, improve readme
