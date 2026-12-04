@@ -13,16 +13,13 @@
 		RawSankeyLink
 	} from '$lib/types';
 	import {
-		CYCLE_CONTROL_POINT_DIST,
-		CYCLE_DIST_FROM_NODE,
-		CYCLE_LANE_DIST_FROM_FWD_PATHS,
-		CYCLE_LANE_NARROW_WIDTH,
-		CYCLE_LANE_SMALL_WIDTH_BUFFER,
+		getBounds,
 		getFinalNodesAndLinks,
 		NODE_DISTANCE_BETWEEN,
 		NODE_WIDTH,
 		updateNodePosition,
-		updateSankeyLayout
+		updateSankeyLayout,
+		type SankeyBounds
 	} from '$lib/sankeyDiagram';
 	import { exportAsSVG } from '$lib/export';
 	import { debounce } from '$lib/debounce';
@@ -40,9 +37,17 @@
 
 	let svg = $state<SVGSVGElement>();
 
+	/** Duration (ms) of the highlight of a carrier after it was focused via the legend */
+	const FLASH_DURATION = 900;
+	/** Duration (ms) of fading the highlight in and out */
+	const FLASH_FADE = 250;
+	const FLASH_TRANSITION = `opacity ${FLASH_FADE}ms, stroke-opacity ${FLASH_FADE}ms`;
+
 	export interface LegendItem {
 		color: string;
 		carrier: string;
+		/** Whether the carrier is shown in the diagram; inactive carriers are struck through */
+		active: boolean;
 	}
 
 	interface Props {
@@ -51,6 +56,15 @@
 		links: PartialSankeyLink[];
 		legendItems?: LegendItem[];
 		getContextMenuItems: (node: RawSankeyNode) => ContextMenuItem[];
+		/** Called when a node is clicked (without dragging it) */
+		onNodeClick?: (node: RawSankeyNode) => void;
+		/**
+		 * Called when an inactive legend item is clicked (e.g. to add the carrier). Clicking an
+		 * active item focuses its carrier in the diagram.
+		 */
+		onLegendClick?: (item: LegendItem) => void;
+		/** Help text of the legend */
+		legendHelpText?: string;
 	}
 
 	let {
@@ -58,7 +72,10 @@
 		nodes: initialNodes,
 		links: initialLinks,
 		legendItems,
-		getContextMenuItems
+		getContextMenuItems,
+		onNodeClick,
+		onLegendClick,
+		legendHelpText = 'Click on legend items to focus on them in the diagram.'
 	}: Props = $props();
 
 	let debounceLayoutDiagram = debounce(layoutDiagram, 100);
@@ -79,8 +96,10 @@
 	let fullLinks: SankeyLink[] = [];
 
 	// Final nodes and links with positions computed by the layout algorithm with Svelte reactivity
-	let nodes: RawSankeyNode[] = $state([]);
-	let links: RawSankeyLink[] = $state([]);
+	// They are only replaced as a whole, and raw state keeps the identity of the nodes referenced
+	// by the links (deep state would wrap them in different proxies)
+	let nodes: RawSankeyNode[] = $state.raw([]);
+	let links: RawSankeyLink[] = $state.raw([]);
 
 	/**
 	 * Convert partial nodes and links to full nodes and links and initialize missing properties.
@@ -100,12 +119,19 @@
 			unitSuffix: node.unitSuffix ?? false,
 			stickTo: node.stickTo ?? null,
 			showTotal: node.showTotal ?? true,
-			distinctRow: node.distinctRow ?? false,
+			widthFactor: node.widthFactor ?? 1,
+			opacity: node.opacity ?? 1,
+			showLabel: node.showLabel ?? true,
+			stackBelow: node.stackBelow ?? null,
+			attachTo: node.attachTo ?? null,
+			focusOnHover: node.focusOnHover ?? true,
+			prominentLabel: node.prominentLabel ?? false,
 			linksIn: [],
 			linksOut: [],
 			x: 0,
 			y: 0,
-			dy: 0
+			dy: 0,
+			width: 0
 		}));
 		fullLinks = partialLinks.flatMap((link) => {
 			if (!showStructureOnly && link.value < EPS) {
@@ -125,7 +151,6 @@
 					color: link.color,
 					unit: link.unit,
 					causesCycle: false,
-					cycleIndex: 0,
 					dy: 0,
 					sy: 0,
 					ty: 0
@@ -140,145 +165,66 @@
 	function layoutDiagram() {
 		updateSankeyLayout(fullNodes, fullLinks, showStructureOnly);
 		[nodes, links] = getFinalNodesAndLinks();
+		bounds = getBounds();
+		updateZoomAfterLayout();
 	}
 
-	/**
-	 * Linear interpolation function between a and b.
-	 * Returns a function that takes a parameter x and returns the interpolated value.
-	 * If the parameter is not in [0, 1], the function will extrapolate on the line defined by a and b.
-	 * @param a Point a
-	 * @param b Point b
-	 */
-	function interpolateFn(a: number, b: number): (x: number) => number {
-		return (x: number) => a * (1 - x) + b * x;
-	}
+	/** Whether the carrier given in the URL hash has been focused (only done on the first layout) */
+	let hashFocused = false;
 
 	/**
-	 * Generate the SVG path string for a link.
-	 * If the link causes a cycle, draw it as a loop.
-	 * Otherwise, draw it as a cubic Bezier curve.
-	 * @param link
+	 * After a new layout, the previous zoom does not fit anymore. Focus the carrier that was just
+	 * added via the legend, or on the first layout the carrier given in the URL hash. Otherwise,
+	 * show the whole diagram.
 	 */
-	function linkPath(link: RawSankeyLink): string {
-		if (link.causesCycle) {
-			/*
-			The path will look like this, where
-			s=source, t=target, ?q=quadratic focus point
-			(wq)-> /-----n-----\
-			       |w          |
-			       |           e
-			       \-t         |
-							s--/ <-(eq)
-			*/
-			// Enclosed shape using curves and straight lines
-			let ip_ny = CYCLE_LANE_NARROW_WIDTH, // northern y-coordinate of the inner path
-				s_x = link.source.x + NODE_WIDTH,
-				s_y = link.source.y + link.sy + link.dy,
-				t_x = link.target.x,
-				t_y = link.target.y,
-				se_x = s_x + CYCLE_DIST_FROM_NODE,
-				se_y = s_y,
-				ne_x = se_x,
-				n_y =
-					-CYCLE_LANE_DIST_FROM_FWD_PATHS -
-					link.cycleIndex * (ip_ny + CYCLE_LANE_SMALL_WIDTH_BUFFER), // above regular paths, in it's own 'cycle lane', with a buffer around it
-				nw_x = t_x - CYCLE_DIST_FROM_NODE,
-				sw_x = nw_x,
-				sw_y = t_y + link.ty + link.dy,
-				ip_se_y = se_y - link.dy,
-				ip_sw_y = sw_y - link.dy,
-				ip_cpd = CYCLE_CONTROL_POINT_DIST / 2 - CYCLE_LANE_NARROW_WIDTH; // inner path control point distance
-
-			// If the target node is in the lower half, draw the cycle below the regular paths
-			if (link.target.y > maxHeight / 2) {
-				n_y = maxHeight - n_y;
-				se_y = link.source.y + link.sy;
-				sw_y = link.target.y + link.ty;
-				ip_se_y = se_y + link.dy;
-				ip_sw_y = sw_y + link.dy;
-				ip_ny = -CYCLE_LANE_NARROW_WIDTH;
+	function updateZoomAfterLayout() {
+		if (nodes.length === 0) return;
+		if (pendingFocus) {
+			const focused = focusCarrier(pendingFocus);
+			if (focused) {
+				pendingFocus = null;
+				flash(focused);
+				return;
 			}
-
-			return (
-				// outer path boundary
-				`M${s_x},${se_y}` +
-				`L${se_x},${se_y}` +
-				`C${se_x + CYCLE_CONTROL_POINT_DIST},${se_y} ${ne_x + CYCLE_CONTROL_POINT_DIST},${n_y} ${ne_x},${n_y}` +
-				`H${nw_x - CYCLE_LANE_NARROW_WIDTH}` +
-				`C${nw_x - CYCLE_CONTROL_POINT_DIST},${n_y} ${sw_x - CYCLE_CONTROL_POINT_DIST},${sw_y} ${sw_x},${sw_y}` +
-				`H${t_x}` +
-				// inner path boundary
-				`V${ip_sw_y}` +
-				`H${sw_x}` +
-				`C${sw_x - ip_cpd},${ip_sw_y} ${nw_x - ip_cpd},${n_y + ip_ny} ${nw_x},${n_y + ip_ny}` +
-				`H${ne_x - CYCLE_LANE_NARROW_WIDTH}` +
-				`C${ne_x + ip_cpd},${n_y + ip_ny} ${se_x + ip_cpd},${se_y - link.dy} ${se_x},${ip_se_y}` +
-				`L${s_x},${ip_se_y}`
-			);
 		}
-
-		const x0 = link.source.x + NODE_WIDTH;
-		const x1 = link.target.x;
-		const xi = interpolateFn(x0, x1);
-		const xm = xi(0.5);
-		const y0 = link.source.y + link.sy + link.dy / 2;
-		const y1 = link.target.y + link.ty + link.dy / 2;
-		return `M${x0},${y0} C${xm},${y0} ${xm},${y1} ${x1},${y1}`;
+		const hash = hashFocused ? null : getURLHash();
+		hashFocused = true;
+		if (!hash || !focusCarrier(hash)) resetZoom();
 	}
 
 	// ==============
 	// Derived values
 	// ==============
 
-	/**
-	 * Height offset for the cycle lane, based on the maximum cycle index of the links.
-	 * If there are no cycles, the offset is 0.
-	 */
-	let cycleLaneHeight = $derived.by(() => {
-		if (!links.length) return 0;
-		const maxCycleIndex = Math.max(...links.map((link) => link.cycleIndex));
-		if (maxCycleIndex == 0) return 0;
-		return (
-			CYCLE_LANE_DIST_FROM_FWD_PATHS +
-			maxCycleIndex * (CYCLE_LANE_NARROW_WIDTH + CYCLE_LANE_SMALL_WIDTH_BUFFER)
-		);
+	/** Margin around the diagram, also leaves room for the labels of the topmost nodes */
+	const MARGIN = 14;
+
+	/** Bounds of the diagram as computed by the layout algorithm */
+	let bounds: SankeyBounds = $state({ x0: 0, y0: 0, x1: 0, y1: 0 });
+
+	/** The viewBox of the SVG, i.e. the bounds plus the margin */
+	let viewBox = $derived({
+		x: bounds.x0 - MARGIN,
+		y: bounds.y0 - MARGIN,
+		width: Math.max(1, bounds.x1 - bounds.x0 + 2 * MARGIN),
+		height: Math.max(1, bounds.y1 - bounds.y0 + 2 * MARGIN)
 	});
 
 	/**
-	 * Compute the maximum x and y coordinates of the diagram based on the final node positions.
-	 * Add some padding to avoid clipping.
+	 * Whether a color is dark, so that text on it should be white.
+	 * @param color Color in the format "rgb(r, g, b)"
+	 * @param opacity Opacity of the color, which is drawn on a white background
 	 */
-	let minX = $derived.by(() => {
-		if (!nodes.length) return 0;
-		// If there are cycles to nodes in the first level, shift the viewbox to the left to avoid clipping
-		if (nodes.some((node) => node.x === 0 && node.linksIn.length > 0)) {
-			return -CYCLE_DIST_FROM_NODE - CYCLE_LANE_NARROW_WIDTH - CYCLE_CONTROL_POINT_DIST;
-		}
-		return 0;
-	});
-	let maxWidth = $derived.by(() => {
-		if (!nodes.length) return width;
-		const max = Math.max(...nodes.map((node) => node.x + NODE_WIDTH));
-		// If there are cycles to nodes in the last level, extend the viewbox to the right to avoid clipping
-		if (nodes.some((node) => node.x === max && node.linksOut.length > 0)) {
-			return max + CYCLE_DIST_FROM_NODE + CYCLE_LANE_NARROW_WIDTH + CYCLE_CONTROL_POINT_DIST - minX;
-		}
-		return max - minX;
-	});
-	let maxHeight = $derived.by(() => {
-		if (!nodes.length) return height;
-		return Math.max(...nodes.map((node) => node.y + node.dy));
-	});
-
-	function isDarkBackground(color: string): boolean {
+	function isDarkBackground(color: string, opacity: number = 1): boolean {
 		// Parse the rgb color
 		let r: number, g: number, b: number;
 		let regex = /^rgb\((\d{1,3}),\s*(\d{1,3}),\s*(\d{1,3})\)$/;
 		const match = color.match(regex);
 		if (match) {
-			r = parseInt(match[1], 10);
-			g = parseInt(match[2], 10);
-			b = parseInt(match[3], 10);
+			// Blend with the white background
+			[r, g, b] = [match[1], match[2], match[3]].map(
+				(value) => parseInt(value, 10) * opacity + 255 * (1 - opacity)
+			);
 		} else {
 			// Invalid format
 			return false;
@@ -329,10 +275,13 @@
 	 * Zoom behavior using d3-zoom.
 	 */
 	let transform: string = $state(zoomIdentity.toString());
+	/** Current zoom factor */
+	let zoomScale = $state(1);
 	let zoomBehavior = d3zoom()
 		.scaleExtent([1, Infinity])
 		.on('zoom', (event) => {
 			transform = event.transform.toString();
+			zoomScale = event.transform.k;
 			updateActiveNodeRect();
 			removeURLHash();
 		})
@@ -345,8 +294,8 @@
 	 */
 	$effect(() => {
 		zoomBehavior = zoomBehavior.translateExtent([
-			[minX - 5, -cycleLaneHeight - 5],
-			[maxWidth + 5, maxHeight + cycleLaneHeight + 5]
+			[viewBox.x, viewBox.y],
+			[viewBox.x + viewBox.width, viewBox.y + viewBox.height]
 		]);
 	});
 
@@ -377,9 +326,11 @@
 
 		// Compute the scale and translation to center the target node
 		const rectWidth = 3 * NODE_WIDTH + 2 * NODE_DISTANCE_BETWEEN + 8;
-		const scale = maxWidth / rectWidth;
-		const translateX = -(targetNode.x + NODE_WIDTH / 2) * scale + maxWidth / 2;
-		const translateY = -(targetNode.y + targetNode.dy / 2) * scale + maxHeight / 2;
+		const scale = Math.max(1, viewBox.width / rectWidth);
+		const centerX = viewBox.x + viewBox.width / 2;
+		const centerY = viewBox.y + viewBox.height / 2;
+		const translateX = centerX - (targetNode.x + targetNode.width / 2) * scale;
+		const translateY = centerY - (targetNode.y + targetNode.dy / 2) * scale;
 
 		// Apply the zoom transformation
 		const selection = select(svg as SVGSVGElement);
@@ -387,6 +338,24 @@
 
 		// Update URL hash with the focused carrier
 		updateURLHash(carrier);
+		return targetNode;
+	}
+
+	/** Carrier to focus once it is part of the diagram (after it was added via the legend) */
+	let pendingFocus: string | null = null;
+
+	/**
+	 * Handle a click on a legend item: focus its carrier and flash its highlight. Inactive items
+	 * are passed to `onLegendClick` (e.g. to add the carrier) and focused once they are shown.
+	 */
+	function clickLegendItem(item: LegendItem) {
+		if (item.active === false && onLegendClick) {
+			pendingFocus = item.carrier;
+			onLegendClick(item);
+			return;
+		}
+		const node = focusCarrier(item.carrier);
+		if (node) flash(node);
 	}
 
 	// ==================
@@ -396,18 +365,18 @@
 	/**
 	 * Drag behavior using d3-drag.
 	 */
-	let dragBehavior = d3drag()
-		.on('start', function () {
-			if (!this.parentNode) return;
+	let dragBehavior = d3drag().on('drag', function (event) {
+		// Bring the node to the front once it is actually dragged. Doing this on mousedown would
+		// detach the element and prevent the click event of a click without dragging.
+		if (this.parentNode && this.parentNode.lastChild !== this) {
 			this.parentNode.appendChild(this);
 			removeURLHash();
-		})
-		.on('drag', function (event) {
-			const idx = Number((this as SVGGElement).dataset.idx);
-			if (isNaN(idx)) return;
-			onDragNode(event, idx);
-			updatePointerPosition(event);
-		}) as unknown as DragBehavior<SVGRectElement, unknown, unknown>;
+		}
+		const idx = Number((this as SVGGElement).dataset.idx);
+		if (isNaN(idx)) return;
+		onDragNode(event, idx);
+		updatePointerPosition(event);
+	}) as unknown as DragBehavior<SVGRectElement, unknown, unknown>;
 
 	/**
 	 * Apply the drag behavior to the nodes after they are rendered.
@@ -416,10 +385,6 @@
 		nodes;
 		if (!svg) return;
 		select(svg).selectAll<SVGRectElement, unknown>('.node').call(dragBehavior);
-
-		// Focus on the node specified in the URL hash, if any
-		const hash = getURLHash();
-		if (hash) focusCarrier(hash);
 	});
 
 	/**
@@ -524,6 +489,170 @@
 		return `${link.source.label} → ${link.target.label}:\n${link.value.toFixed(3)} ${link.unit}`;
 	}
 
+	// ==================
+	// Highlight on hover
+	// ==================
+
+	/** Index of the link under the mouse pointer, or null if none */
+	let hoveredLink: number | null = $state(null);
+
+	/** Links to draw, the thinnest on top, together with their index */
+	let sortedLinks = $derived(
+		links.map((link, idx) => ({ link, idx })).toSorted((a, b) => b.link.value - a.link.value)
+	);
+
+	/** Node that is briefly highlighted as if hovered, e.g. after clicking on the legend */
+	let flashedNode: RawSankeyNode | null = $state(null);
+
+	/**
+	 * The node whose neighborhood is highlighted while everything else is greyed out: the hovered
+	 * node (if it has `focusOnHover`, e.g. a carrier) or the flashed node.
+	 */
+	let focusedNode: RawSankeyNode | null = $derived(
+		activeNode?.focusOnHover ? activeNode : flashedNode
+	);
+
+	/**
+	 * A hovered node without `focusOnHover` (e.g. a technology). Like a hovered link, only the node
+	 * and its links are made more opaque, without changing anything else.
+	 */
+	let hoveredNode: RawSankeyNode | null = $derived(
+		activeNode && !activeNode.focusOnHover ? activeNode : null
+	);
+
+	/** Indices of the links of the focused node. Null if no node is focused. */
+	let highlightedLinks: Set<number> | null = $derived.by(() => {
+		if (!focusedNode) return null;
+		return new Set([...focusedNode.linksIn, ...focusedNode.linksOut]);
+	});
+
+	/** The focused node and the nodes connected to it */
+	let highlightedNodes: Set<RawSankeyNode> | null = $derived.by(() => {
+		const node = focusedNode;
+		if (!node || !highlightedLinks) return null;
+		const connected = [...highlightedLinks].flatMap((idx) => [
+			links[idx].source,
+			links[idx].target
+		]);
+		return new Set<RawSankeyNode>([node, ...connected]);
+	});
+
+	/** Whether highlight changes are animated (only while flashing, so hovering stays direct) */
+	let animateHighlight = $state(false);
+	let flashTimeouts: ReturnType<typeof setTimeout>[] = [];
+
+	/** Briefly highlight a node as if it was hovered for a moment. */
+	function flash(node: RawSankeyNode) {
+		flashTimeouts.forEach(clearTimeout);
+		animateHighlight = true;
+		flashedNode = node;
+		flashTimeouts = [
+			setTimeout(() => (flashedNode = null), FLASH_DURATION),
+			setTimeout(() => (animateHighlight = false), FLASH_DURATION + FLASH_FADE)
+		];
+	}
+	onDestroy(() => flashTimeouts.forEach(clearTimeout));
+
+	/**
+	 * Opacity of a link. When a node is focused, its links are highlighted and all others are
+	 * greyed out. A hovered link, or the links of a hovered technology, are only made more opaque,
+	 * without changing anything else.
+	 */
+	function linkOpacity(idx: number): number {
+		if (highlightedLinks) return highlightedLinks.has(idx) ? 0.6 : 0.07;
+		const isHovered =
+			hoveredLink === idx ||
+			(hoveredNode && (hoveredNode.linksIn.includes(idx) || hoveredNode.linksOut.includes(idx)));
+		return isHovered ? 0.5 : 0.3;
+	}
+
+	/** Opacity of the arrowheads of a link, a bit stronger than the link itself */
+	function arrowOpacity(idx: number): number {
+		return Math.min(1, linkOpacity(idx) * 2);
+	}
+
+	function nodeFade(node: RawSankeyNode): number {
+		if (!highlightedNodes) return 1;
+		return highlightedNodes.has(node) ? 1 : 0.25;
+	}
+
+	/** Fill opacity of a node, which is increased while a (transparent) node is hovered */
+	function nodeFillOpacity(node: RawSankeyNode): number {
+		return node === hoveredNode ? Math.min(1, node.opacity + 0.35) : node.opacity;
+	}
+
+	// ======
+	// Labels
+	// ======
+
+	/** Font size of labels, in diagram units */
+	const FONT_SIZE = 9;
+	/** On-screen font size (px) that prominent labels (e.g. of carriers) keep when zoomed out */
+	const PROMINENT_FONT_SIZE_PX = 14;
+	const LINE_HEIGHT = 1.2;
+	/** Vertical padding of a label inside its node */
+	const LABEL_PADDING = 2;
+
+	/** Size of one diagram unit on the screen (in px) */
+	let screenScale = $derived(Math.min(width / viewBox.width, height / viewBox.height) * zoomScale);
+
+	/** Width of texts with a font size of 1, measured once per text */
+	// eslint-disable-next-line svelte/prefer-svelte-reactivity -- a cache, not state
+	const textWidths = new Map<string, number>();
+	let measureContext: CanvasRenderingContext2D | null = null;
+	function textWidth(text: string): number {
+		if (!textWidths.has(text)) {
+			measureContext ??= document.createElement('canvas').getContext('2d');
+			let width = text.length * 0.6;
+			if (measureContext) {
+				measureContext.font = '100px sans-serif';
+				width = measureContext.measureText(text).width / 100;
+			}
+			textWidths.set(text, width);
+		}
+		return textWidths.get(text)!;
+	}
+
+	interface LabelLayout {
+		lines: string[];
+		fontSize: number;
+		/** Position of the first line */
+		y: number;
+		baseline: 'middle' | 'auto' | 'hanging';
+		inside: boolean;
+	}
+
+	/**
+	 * Layout of a node's label: the label and (if shown) the unit on a second line. The label is
+	 * drawn inside the node if it fits, otherwise above it (or below it, for attached nodes).
+	 * Prominent labels inside their node grow when zoomed out, as far as the node leaves room for
+	 * them, so they always stay within the node they belong to.
+	 */
+	function labelLayout(node: RawSankeyNode): LabelLayout {
+		const lines = node.unitSuffix ? [node.labelText, `[${node.unit}]`] : [node.labelText];
+		const linesHeight = (lines.length - 1) * LINE_HEIGHT + 1;
+
+		const inside = node.dy >= linesHeight * FONT_SIZE + 2 * LABEL_PADDING;
+		if (inside) {
+			let fontSize = FONT_SIZE;
+			if (node.prominentLabel) {
+				const wanted = PROMINENT_FONT_SIZE_PX / screenScale;
+				const widest = Math.max(...lines.map(textWidth));
+				const fitsWidth = (node.width - 2 * LABEL_PADDING) / widest;
+				const fitsHeight = (node.dy - 2 * LABEL_PADDING) / linesHeight;
+				fontSize = Math.max(FONT_SIZE, Math.min(wanted, fitsWidth, fitsHeight));
+			}
+			const y = node.y + node.dy / 2 - ((lines.length - 1) * LINE_HEIGHT * fontSize) / 2;
+			return { lines, fontSize, y, baseline: 'middle', inside };
+		}
+		if (node.labelBelow) {
+			const y = node.y + node.dy + 2;
+			return { lines, fontSize: FONT_SIZE, y, baseline: 'hanging', inside };
+		}
+		const y = node.y - 2 - (lines.length - 1) * LINE_HEIGHT * FONT_SIZE;
+		return { lines, fontSize: FONT_SIZE, y, baseline: 'auto', inside };
+	}
+
 	// ===================
 	// Show only structure
 	// ===================
@@ -583,19 +712,19 @@
 <ContentBox class="flex">
 	<h2 class="me-4 flex items-start text-lg font-bold">
 		<span class="me-2">Legend</span>
-		<HelpTooltip>Click on legend items to focus on into in the diagram.</HelpTooltip>
+		<HelpTooltip>{legendHelpText}</HelpTooltip>
 	</h2>
 	{#if legendItems && legendItems.length > 0}
 		<div class="flex flex-wrap gap-2">
 			{#each legendItems as item (item.carrier)}
 				<button
 					class="flex items-center p-0 text-sm text-gray-600 dark:text-gray-400"
-					onclick={() => focusCarrier(item.carrier)}
+					onclick={() => clickLegendItem(item)}
 				>
 					<svg width="40" height="12" class="me-1">
-						<rect width="40" height="12" fill={item.color} />
+						<rect width="40" height="12" fill={item.color} opacity={item.active ? 1 : 0.5} />
 					</svg>
-					<span>{item.carrier}</span>
+					<span class={[!item.active && 'line-through']}>{item.carrier}</span>
 				</button>
 			{/each}
 		</div>
@@ -611,63 +740,88 @@
 			{width}
 			{height}
 			bind:this={svg}
-			viewBox={`${minX - 10} ${-cycleLaneHeight} ${maxWidth + 20} ${maxHeight + 2 * cycleLaneHeight + 20}`}
+			viewBox={`${viewBox.x} ${viewBox.y} ${viewBox.width} ${viewBox.height}`}
 			onmousemove={updatePointerPosition}
 			onmouseleave={() => (pointerPosition = null)}
 			style:font="9px sans-serif"
 		>
 			<g {transform}>
 				<g class="links">
-					{#each links.toSorted((a, b) => b.value - a.value) as link, idx (idx)}
-						{#if link.causesCycle}
+					{#each sortedLinks as { link, idx } (idx)}
+						<!-- svelte-ignore a11y_no_static_element_interactions -->
+						<path
+							class="link"
+							d={link.path}
+							fill="none"
+							style:stroke-opacity={linkOpacity(idx)}
+							style:transition={animateHighlight ? FLASH_TRANSITION : null}
+							style:stroke={link.color}
+							style:stroke-width={Math.max(1, link.dy)}
+							onmouseenter={() => (hoveredLink = idx)}
+							onmouseleave={() => (hoveredLink = null)}
+						>
+							<title>{linkTitle(link)}</title>
+						</path>
+					{/each}
+				</g>
+				<g class="arrows" pointer-events="none">
+					{#each sortedLinks as { link, idx } (idx)}
+						{#if link.arrows}
 							<path
-								class="cycle-link"
-								d={linkPath(link)}
-								style:fill={link.color}
-								stroke="none"
-								style:opacity="0.3"
-							>
-								<title>{linkTitle(link)}</title>
-							</path>
-						{:else}
-							<path
-								class="link"
-								d={linkPath(link)}
-								fill="none"
-								style:stroke-opacity="0.3"
-								style:stroke={link.color}
-								style:stroke-width={Math.max(1, link.dy)}
-							>
-								<title>{linkTitle(link)}</title>
-							</path>
+								d={link.arrows}
+								fill={link.color}
+								style:fill-opacity={arrowOpacity(idx)}
+								style:transition={animateHighlight ? FLASH_TRANSITION : null}
+							/>
 						{/if}
 					{/each}
 				</g>
 				<g class="nodes">
 					{#each nodes as node, idx (idx)}
-						<g class="node" data-idx={idx} oncontextmenu={(event) => openContextMenu(event, node)}>
+						<!-- svelte-ignore a11y_click_events_have_key_events -->
+						<g
+							class="node"
+							data-idx={idx}
+							style:opacity={nodeFade(node)}
+							style:transition={animateHighlight ? FLASH_TRANSITION : null}
+							oncontextmenu={(event) => openContextMenu(event, node)}
+							onclick={() => onNodeClick?.(node)}
+						>
 							<rect
 								x={node.x}
 								y={node.y + 0.5}
-								width={NODE_WIDTH}
+								width={node.width}
 								height={Math.max(0.1, node.dy - 1)}
 								fill={node.color}
+								fill-opacity={nodeFillOpacity(node)}
 								stroke="black"
+								stroke-opacity={Math.max(0.4, nodeFillOpacity(node))}
 								stroke-width="1"
 							></rect>
-							<text
-								x={node.x + NODE_WIDTH / 2}
-								y={node.dy > 16 ? node.y + node.dy / 2 : node.y - 2}
-								class={[
-									node.dy > 16 && (isDarkBackground(node.color) ? 'fill-white' : 'fill-black'),
-									node.dy <= 16 && 'fill-black dark:fill-white'
-								]}
-								text-anchor="middle"
-								dominant-baseline={node.dy > 16 ? 'middle' : 'auto'}
-							>
-								{node.label}
-								{node.unitSuffix ? ` [${node.unit}]` : ''}
-							</text>
+							{#if node.showLabel}
+								{@const label = labelLayout(node)}
+								{@const x = node.x + node.width / 2}
+								<text
+									{x}
+									y={label.y}
+									font-size={label.fontSize}
+									class={label.inside
+										? isDarkBackground(node.color, nodeFillOpacity(node))
+											? 'fill-white'
+											: 'fill-black'
+										: 'fill-black dark:fill-white'}
+									text-anchor="middle"
+									dominant-baseline={label.baseline}
+								>
+									{#each label.lines as line, i (i)}
+										<tspan
+											{x}
+											dy={i === 0 ? 0 : LINE_HEIGHT * label.fontSize}
+											dominant-baseline={label.baseline}>{line}</tspan
+										>
+									{/each}
+								</text>
+							{/if}
 						</g>
 					{/each}
 				</g>
@@ -755,13 +909,5 @@
 <style>
 	.node {
 		cursor: row-resize;
-	}
-
-	.link:hover {
-		stroke-opacity: 0.5 !important;
-	}
-
-	.cycle-link:hover {
-		opacity: 0.5 !important;
 	}
 </style>

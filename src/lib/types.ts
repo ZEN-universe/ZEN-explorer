@@ -141,8 +141,33 @@ export interface SankeyNode {
 	stickTo: 'left' | 'right' | null;
 	/** Whether to include the total value */
 	showTotal: boolean;
-	/** Whether this node should have a distinct vertical position */
-	distinctRow: boolean;
+	/** Width of the node relative to the default node width */
+	widthFactor: number;
+	/** Fill opacity of the node */
+	opacity: number;
+	/** Whether to show the label of the node */
+	showLabel: boolean;
+	/**
+	 * Node to stack this node below, in the same column (e.g. a storage below its carrier).
+	 * Links between the two nodes are drawn as turns at the side of the column.
+	 */
+	stackBelow: SankeyNodeRef | null;
+	/**
+	 * Node to place this node directly beside, on the given side (e.g. the inflow of a storage on
+	 * its right). Only applies if all links of this node connect it to that node, and that node is
+	 * stacked below another node.
+	 */
+	attachTo: SankeyNodeAttachment | null;
+	/**
+	 * Whether hovering the node highlights it and its neighbors and greys out everything else.
+	 * Otherwise, hovering only highlights the node and its links.
+	 */
+	focusOnHover: boolean;
+	/**
+	 * Whether the label stays readable when zoomed out: its font grows as far as the node
+	 * leaves room for it.
+	 */
+	prominentLabel: boolean;
 	/** Incoming links to the node */
 	linksIn: SankeyLink[];
 	/** Outgoing links from the node */
@@ -153,6 +178,18 @@ export interface SankeyNode {
 	y: number;
 	/** Height of the node */
 	dy: number;
+	/** Width of the node */
+	width: number;
+}
+
+/** Reference to a node, which is identified by its id and label */
+export interface SankeyNodeRef {
+	id: string;
+	label: string;
+}
+
+export interface SankeyNodeAttachment extends SankeyNodeRef {
+	side: 'left' | 'right';
 }
 
 export interface PartialSankeyLink {
@@ -161,6 +198,8 @@ export interface PartialSankeyLink {
 	value: number;
 	color: string;
 	unit: string;
+	/** The carrier of the flow */
+	carrier?: string;
 }
 
 export interface SankeyLink {
@@ -174,10 +213,8 @@ export interface SankeyLink {
 	color: string;
 	/** The unit of the link's value */
 	unit: string;
-	/** Whether this link causes a cycle in the graph */
+	/** Whether this link causes a cycle in the graph (it is drawn as a loop) */
 	causesCycle: boolean;
-	/** The index of the cycle this link is part of (if any) */
-	cycleIndex: number;
 	/** The height of the link */
 	dy: number;
 	/** The vertical offset at the source node */
@@ -193,9 +230,18 @@ export interface RawSankeyNode {
 	unit: string;
 	unitSuffix: boolean;
 	showTotal: boolean;
+	opacity: number;
+	showLabel: boolean;
+	/** Text of the label (e.g. shortened for nodes attached to another node) */
+	labelText: string;
+	/** Whether a label that does not fit into the node is drawn below it instead of above */
+	labelBelow: boolean;
+	focusOnHover: boolean;
+	prominentLabel: boolean;
 	x: number;
 	y: number;
 	dy: number;
+	width: number;
 	linksIn: number[];
 	linksOut: number[];
 }
@@ -207,8 +253,11 @@ export interface RawSankeyLink {
 	color: string;
 	unit: string;
 	causesCycle: boolean;
-	cycleIndex: number;
 	dy: number;
 	sy: number;
 	ty: number;
+	/** SVG path of the link's center line, drawn as a stroke of width dy */
+	path: string;
+	/** SVG path of arrowheads showing the direction of the flow where it runs backwards */
+	arrows: string;
 }

@@ -24,6 +24,10 @@ export interface Selection {
 	nodes: string[];
 	year: number;
 	transportByNode: boolean;
+	/** Hide flows smaller than this share (in percent) of the total flow of their carrier */
+	minFlowShare: number;
+	/** Show technologies as narrow junctions and merge technologies with identical carriers */
+	carrierView: boolean;
 }
 
 export type Group =
@@ -41,6 +45,12 @@ export type Group =
 
 const EMPTY = { nodes: [], links: [], legend: [] };
 const GREY = 'rgb(180,180,180)';
+/** Carriers are wider than technologies to distinguish them */
+const CARRIER_WIDTH_FACTOR = 2;
+/** Technologies are drawn in the color of their reference carrier, but transparent */
+const TECHNOLOGY_OPACITY = 0.45;
+/** Width of technologies in the carrier view, where they are only junctions between carriers */
+const JUNCTION_WIDTH_FACTOR = 0.1;
 
 interface Context {
 	data: Record<Component, Entries>;
@@ -92,7 +102,7 @@ function newNode(
 	unitSuffix: boolean = false,
 	stickTo: 'left' | 'right' | null = null,
 	showTotal: boolean = true,
-	distinctRow: boolean = false
+	style: Partial<SankeyNode> = {}
 ): Partial<SankeyNode> {
 	return {
 		id,
@@ -102,7 +112,7 @@ function newNode(
 		unitSuffix,
 		stickTo,
 		showTotal,
-		distinctRow
+		...style
 	};
 }
 
@@ -115,37 +125,77 @@ function buildNodes(ctx: Context): {
 	const conversionTechs = solution.detail.system.set_conversion_technologies || [];
 	const transportTechs = solution.detail.system.set_transport_technologies || [];
 
+	// Colors are assigned to all carriers, so that they don't change with the selection
 	resetColorState();
-	const colors: LegendItem[] = [];
+	const carrierColors = new Map(carriers.map((carrier) => [carrier, nextColor(carrier)]));
+	const legend: LegendItem[] = carriers.map((carrier) => ({
+		carrier,
+		color: carrierColors.get(carrier)!,
+		active: selection.carriers.includes(carrier)
+	}));
 	const referenceCarriers = solution.detail.reference_carrier;
+
+	// Technologies are drawn in the color of their reference carrier
+	const technologyStyle = (tech: string, isJunction: boolean): Partial<SankeyNode> => ({
+		color: carrierColors.get(referenceCarriers[tech]) ?? GREY,
+		opacity: TECHNOLOGY_OPACITY,
+		widthFactor: isJunction ? JUNCTION_WIDTH_FACTOR : 1,
+		showLabel: !isJunction,
+		focusOnHover: false
+	});
 
 	// Carrier nodes
 	const carrierNodes = carriers
-		.map((carrier) => {
-			if (!selection.carriers.includes(carrier)) return null;
-			const color = nextColor(carrier);
-			colors.push({ color, carrier });
-			return newNode(carrier, carrier, color, getUnit(units, carrier), true, null, true, true);
-		})
-		.filter((node) => node !== null);
+		.filter((carrier) => selection.carriers.includes(carrier))
+		.map((carrier) =>
+			newNode(
+				carrier,
+				carrier,
+				carrierColors.get(carrier)!,
+				getUnit(units, carrier),
+				true,
+				null,
+				true,
+				{
+					widthFactor: CARRIER_WIDTH_FACTOR,
+					prominentLabel: true
+				}
+			)
+		);
 
 	// Conversion technology nodes
-	const conversionTechNodes = conversionTechs.map((tech) =>
-		newNode(tech, tech, GREY, getUnit(units, referenceCarriers[tech]), false, null, false)
-	);
+	const conversionTechNodes = conversionTechs.map((tech) => {
+		const unit = getUnit(units, referenceCarriers[tech]);
+		const style = technologyStyle(tech, selection.carrierView);
+		return newNode(tech, tech, GREY, unit, false, null, false, style);
+	});
 
-	// Storage technology nodes
-	const storageTechNodes = storageTechs.map((tech) =>
-		newNode(tech, tech, GREY, getUnit(units, referenceCarriers[tech]), false, null, false)
-	);
+	// Storage technology nodes, stacked below their reference carrier
+	const storageTechNodes = storageTechs.map((tech) => {
+		const unit = getUnit(units, referenceCarriers[tech]);
+		const referenceCarrier = referenceCarriers[tech];
+		const style = technologyStyle(tech, selection.carrierView);
+		return newNode(tech, tech, GREY, unit, false, null, false, {
+			...style,
+			stackBelow: referenceCarrier ? { id: referenceCarrier, label: referenceCarrier } : null
+		});
+	});
 
-	// Inflow and spillage nodes for storage technologies
-	const inflowNodes = storageTechs.map((tech) =>
-		newNode(tech, tech + '_inflow', GREY, getUnit(units, referenceCarriers[tech]))
-	);
+	// Inflow and spillage nodes for storage technologies, placed beside the storage. Storages are
+	// drawn reversed (charged on the right, discharged on the left), so the inflow is on the right.
+	const inflowNodes = storageTechs.map((tech) => {
+		const unit = getUnit(units, referenceCarriers[tech]);
+		return newNode(tech, tech + '_inflow', GREY, unit, false, null, true, {
+			...technologyStyle(tech, false),
+			attachTo: { id: tech, label: tech, side: 'right' }
+		});
+	});
 	const spillageNodes = storageTechs.map((tech) => {
 		const unit = getUnit(units, referenceCarriers[tech]);
-		return newNode(tech, `${tech}_spillage`, GREY, unit, false, null, false);
+		return newNode(tech, `${tech}_spillage`, GREY, unit, false, null, false, {
+			...technologyStyle(tech, false),
+			attachTo: { id: tech, label: tech, side: 'left' }
+		});
 	});
 
 	// Import and export nodes
@@ -175,10 +225,16 @@ function buildNodes(ctx: Context): {
 		if (selection.transportByNode) {
 			return solution.detail.system.set_nodes.map((node) => {
 				const label = `${tech} transport in from ${node}`;
-				return newNode(`${tech}_${node}`, label, currentColor, unit, false, null, false);
+				return newNode(`${tech}_${node}`, label, currentColor, unit, false, null, false, {
+					focusOnHover: false
+				});
 			});
 		} else {
-			return [newNode(tech, `${tech} transport in`, currentColor, unit, false, null, false)];
+			return [
+				newNode(tech, `${tech} transport in`, currentColor, unit, false, null, false, {
+					focusOnHover: false
+				})
+			];
 		}
 	});
 	const transportOutNodes = transportTechs.flatMap((tech) => {
@@ -186,10 +242,16 @@ function buildNodes(ctx: Context): {
 		if (selection.transportByNode) {
 			return solution.detail.system.set_nodes.map((node) => {
 				const label = `${tech} transport out to ${node}`;
-				return newNode(`${tech}_${node}`, label, currentColor, unit, false, null, false);
+				return newNode(`${tech}_${node}`, label, currentColor, unit, false, null, false, {
+					focusOnHover: false
+				});
 			});
 		} else {
-			return [newNode(tech, `${tech} transport out`, currentColor, unit, false, null, false)];
+			return [
+				newNode(tech, `${tech} transport out`, currentColor, unit, false, null, false, {
+					focusOnHover: false
+				})
+			];
 		}
 	});
 
@@ -207,7 +269,7 @@ function buildNodes(ctx: Context): {
 			transportIn: transportInNodes,
 			transportOut: transportOutNodes
 		},
-		legend: colors
+		legend
 	};
 }
 
@@ -252,7 +314,8 @@ function appendNewLink(
 			target: targetNode,
 			value,
 			color,
-			unit: getUnit(units, entry.index.carrier)
+			unit: getUnit(units, entry.index.carrier),
+			carrier: entry.index.carrier
 		});
 	};
 }
@@ -447,7 +510,137 @@ export function computeSankeyData(
 	const links: PartialSankeyLink[] = [];
 	addLinks(ctx, links, nodes);
 
-	const sankeyNodes = Object.values(nodes).flatMap((group) => group);
-	const sankeyLinks = links;
+	let sankeyNodes = Object.values(nodes).flatMap((group) => group);
+	let sankeyLinks = links;
+
+	// Stage 3: Simplify the diagram
+	if (selection.minFlowShare > 0) {
+		sankeyLinks = filterSmallFlows(sankeyLinks, nodes.carrier, selection.minFlowShare / 100);
+	}
+	if (selection.carrierView) {
+		[sankeyNodes, sankeyLinks] = mergeParallelNodes(sankeyNodes, sankeyLinks, nodes.conversionTech);
+		[sankeyNodes, sankeyLinks] = mergeParallelNodes(sankeyNodes, sankeyLinks, nodes.storageTech);
+	}
+
 	return { nodes: sankeyNodes, links: sankeyLinks, legend };
+}
+
+/**
+ * Remove flows that are smaller than the given share of the total flow of their carrier.
+ * The total flow of a carrier is the larger of its total inflow and total outflow. Since each flow
+ * is compared with the total of its own carrier, carriers with different units are treated alike.
+ * @param links All flows of the diagram.
+ * @param carrierNodes The carrier nodes of the diagram.
+ * @param minShare The minimum share (between 0 and 1) of a flow to be shown.
+ */
+function filterSmallFlows(
+	links: PartialSankeyLink[],
+	carrierNodes: Partial<SankeyNode>[],
+	minShare: number
+): PartialSankeyLink[] {
+	const totals = new Map<string, number>();
+	carrierNodes.forEach((node) => {
+		const inflow = sum(links.filter((link) => link.target === node).map((link) => link.value));
+		const outflow = sum(links.filter((link) => link.source === node).map((link) => link.value));
+		totals.set(node.id!, Math.max(inflow, outflow));
+	});
+	return links.filter((link) => {
+		const total = link.carrier !== undefined ? totals.get(link.carrier) : undefined;
+		return total === undefined || link.value >= minShare * total;
+	});
+}
+
+/**
+ * Merge nodes that are connected to exactly the same carriers, e.g. several technologies that
+ * all convert electricity to heat. The merged node is labeled with the labels of all merged nodes,
+ * and parallel flows are summed up. Since only flows of the same carrier are summed up, the units
+ * stay consistent.
+ * @param nodes All nodes of the diagram.
+ * @param links All flows of the diagram.
+ * @param candidates The nodes that may be merged with each other.
+ */
+function mergeParallelNodes(
+	nodes: Partial<SankeyNode>[],
+	links: PartialSankeyLink[],
+	candidates: Partial<SankeyNode>[]
+): [Partial<SankeyNode>[], PartialSankeyLink[]] {
+	// Group the candidates by the carriers of their inflows and outflows
+	const groups = new Map<string, Partial<SankeyNode>[]>();
+	candidates.forEach((node) => {
+		const carriersOf = (flows: PartialSankeyLink[]) =>
+			[...new Set(flows.map((link) => link.carrier ?? link.color))].sort().join(',');
+		const inflows = links.filter((link) => link.target === node);
+		const outflows = links.filter((link) => link.source === node);
+		if (inflows.length + outflows.length === 0) return;
+		const signature = `${carriersOf(inflows)} -> ${carriersOf(outflows)}`;
+		if (!groups.has(signature)) groups.set(signature, []);
+		groups.get(signature)!.push(node);
+	});
+
+	const replacement = new Map<Partial<SankeyNode>, Partial<SankeyNode>>();
+	const firstMembers = new Set<Partial<SankeyNode>>();
+	groups.forEach((members, signature) => {
+		if (members.length < 2) return;
+		const merged = {
+			...members[0],
+			id: `merged: ${signature}`,
+			label: members.map((member) => member.label).join(', ')
+		};
+		members.forEach((member) => replacement.set(member, merged));
+		firstMembers.add(members[0]);
+	});
+	if (replacement.size === 0) return [nodes, links];
+
+	// Nodes attached to merged nodes (e.g. the inflows of merged storages) are merged as well, if
+	// they are named alike (e.g. "<storage>_inflow")
+	const attachedGroups = new Map<string, Partial<SankeyNode>>();
+	nodes.forEach((node) => {
+		const ref = node.attachTo;
+		if (!ref) return;
+		const anchor = nodes.find((n) => n.id === ref.id && n.label === ref.label);
+		const merged = anchor && replacement.get(anchor);
+		if (!anchor || !merged) return;
+		const label = node.label ?? '';
+		const suffix = label.startsWith(anchor.label ?? '')
+			? label.slice((anchor.label ?? '').length)
+			: ` ${label}`;
+		const key = `${merged.id}|${ref.side}|${suffix}`;
+		if (!attachedGroups.has(key)) {
+			attachedGroups.set(key, {
+				...node,
+				id: `${merged.id}${suffix}`,
+				label: `${merged.label}${suffix}`,
+				attachTo: { id: merged.id!, label: merged.label!, side: ref.side }
+			});
+			firstMembers.add(node);
+		}
+		replacement.set(node, attachedGroups.get(key)!);
+	});
+
+	// Keep the merged node at the position of its first member
+	const mergedNodes = nodes.flatMap((node) => {
+		const merged = replacement.get(node);
+		if (!merged) return [node];
+		return firstMembers.has(node) ? [merged] : [];
+	});
+
+	// Redirect the flows to the merged nodes and sum up parallel flows of the same carrier
+	const mergedLinks = new Map<string, PartialSankeyLink>();
+	const nodeIndex = new Map(mergedNodes.map((node, i) => [node, i]));
+	links.forEach((link) => {
+		const source = replacement.get(link.source) ?? link.source;
+		const target = replacement.get(link.target) ?? link.target;
+		const key = `${nodeIndex.get(source)}|${nodeIndex.get(target)}|${link.carrier}|${link.color}`;
+		const existing = mergedLinks.get(key);
+		if (existing) {
+			existing.value += link.value;
+		} else {
+			mergedLinks.set(key, { ...link, source, target });
+		}
+	});
+	return [mergedNodes, [...mergedLinks.values()]];
+}
+
+function sum(values: number[]): number {
+	return values.reduce((total, value) => total + value, 0);
 }

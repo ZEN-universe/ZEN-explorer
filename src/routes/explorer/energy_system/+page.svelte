@@ -31,7 +31,9 @@
 		carriers: [],
 		nodes: [],
 		year: 0,
-		transportByNode: false
+		transportByNode: false,
+		minFlowShare: 0,
+		carrierView: false
 	});
 
 	let data: Record<Component, Entries | null> = $state.raw({
@@ -65,8 +67,33 @@
 		selection.nodes;
 		selection.year;
 		selection.transportByNode;
+		selection.minFlowShare;
+		selection.carrierView;
 		untrack(updateSankeyData);
 	});
+
+	/**
+	 * Focus on a carrier by selecting only this carrier.
+	 * If only this carrier is selected already, select all carriers again.
+	 */
+	function toggleCarrierFocus(carrier: string) {
+		if (selection.carriers.length === 1 && selection.carriers[0] === carrier) {
+			selection.carriers = [...carriers];
+		} else {
+			selection.carriers = [carrier];
+		}
+	}
+
+	function onNodeClick(node: RawSankeyNode) {
+		if (carriers.includes(node.label)) toggleCarrierFocus(node.label);
+	}
+
+	/** Add a carrier that is not shown yet, keeping the order of all carriers. */
+	function onLegendClick(item: LegendItem) {
+		selection.carriers = carriers.filter(
+			(carrier) => carrier === item.carrier || selection.carriers.includes(carrier)
+		);
+	}
 
 	function getContextMenuItems(node: RawSankeyNode) {
 		if (!selection.solution || !selection.year || !carriers.includes(node.label)) return [];
@@ -213,6 +240,31 @@
 					{/snippet}
 				</ToggleButton>
 			</FilterSection>
+			<FilterSection title="Display">
+				<Slider
+					bind:value={selection.minFlowShare}
+					min={0}
+					max={10}
+					step={0.5}
+					label="Hide flows below (% of carrier total)"
+				>
+					{#snippet helpText()}
+						Hide flows that are smaller than this share of the total flow of their carrier. The
+						total flow of a carrier is the larger of its total inflow and outflow, so carriers with
+						different units are treated alike.
+					{/snippet}
+				</Slider>
+				<ToggleButton
+					bind:value={selection.carrierView}
+					label="Carrier view"
+					disabled={fetching || solutionLoading}
+				>
+					{#snippet helpText()}
+						Merge technologies that convert the same carriers into each other. Hover a junction to
+						see its technologies.
+					{/snippet}
+				</ToggleButton>
+			</FilterSection>
 		{/if}
 	{/snippet}
 
@@ -248,6 +300,9 @@
 				links={sankeyLinks}
 				{legendItems}
 				{getContextMenuItems}
+				{onNodeClick}
+				{onLegendClick}
+				legendHelpText="Click on a carrier to zoom to it in the diagram. Click on a struck-through carrier to add it. Click on a carrier in the diagram to show only this carrier, click it again to show all carriers."
 				bind:this={diagram}
 			/>
 		{/if}
