@@ -1,5 +1,5 @@
 <script lang="ts">
-	import { onDestroy, onMount, untrack } from 'svelte';
+	import { onDestroy, onMount, untrack, type Snippet } from 'svelte';
 	import { pointer, select } from 'd3-selection';
 	import { zoom as d3zoom, zoomIdentity, type ZoomBehavior } from 'd3-zoom';
 	import { drag as d3drag, type DragBehavior } from 'd3-drag';
@@ -58,13 +58,15 @@
 		getContextMenuItems: (node: RawSankeyNode) => ContextMenuItem[];
 		/** Called when a node is clicked (without dragging it) */
 		onNodeClick?: (node: RawSankeyNode) => void;
+		/** Hint at the bottom of a node's tooltip, e.g. telling what clicking the node does */
+		getNodeClickHint?: (node: RawSankeyNode) => string | null;
 		/**
 		 * Called when an inactive legend item is clicked (e.g. to add the carrier). Clicking an
 		 * active item focuses its carrier in the diagram.
 		 */
 		onLegendClick?: (item: LegendItem) => void;
 		/** Help text of the legend */
-		legendHelpText?: string;
+		legendHelpText?: string | Snippet;
 	}
 
 	let {
@@ -74,6 +76,7 @@
 		legendItems,
 		getContextMenuItems,
 		onNodeClick,
+		getNodeClickHint,
 		onLegendClick,
 		legendHelpText = 'Click on legend items to focus on them in the diagram.'
 	}: Props = $props();
@@ -712,7 +715,13 @@
 <ContentBox class="flex">
 	<h2 class="me-4 flex items-start text-lg font-bold">
 		<span class="me-2">Legend</span>
-		<HelpTooltip>{legendHelpText}</HelpTooltip>
+		<HelpTooltip>
+			{#if typeof legendHelpText === 'string'}
+				{legendHelpText}
+			{:else}
+				{@render legendHelpText()}
+			{/if}
+		</HelpTooltip>
 	</h2>
 	{#if legendItems && legendItems.length > 0}
 		<div class="flex flex-wrap gap-2">
@@ -829,6 +838,7 @@
 		</svg>
 		<!-- Tooltip -->
 		{#if activeNode !== null}
+			{@const clickHint = getNodeClickHint?.(activeNode)}
 			<Tooltip
 				x={tooltipX}
 				y={tooltipY}
@@ -897,6 +907,13 @@
 							</div>
 						</div>
 					{/if}
+				{/if}
+				{#if clickHint}
+					<div
+						class="mt-1 border-t border-gray-400 px-2 pt-1 text-xs text-gray-600 italic dark:text-gray-400"
+					>
+						{clickHint}
+					</div>
 				{/if}
 			</Tooltip>
 		{/if}

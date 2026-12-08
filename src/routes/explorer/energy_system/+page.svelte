@@ -72,27 +72,83 @@
 		untrack(updateSankeyData);
 	});
 
+	/** What clicking a shown carrier does, depending on which carriers are shown */
+	function carrierClickAction(): 'focus' | 'remove' | 'reset' {
+		if (selection.carriers.length <= 1) return 'reset';
+		if (carriers.every((carrier) => selection.carriers.includes(carrier))) return 'focus';
+		return 'remove';
+	}
+
 	/**
-	 * Focus on a carrier by selecting only this carrier.
-	 * If only this carrier is selected already, select all carriers again.
+	 * Clicking a carrier while all carriers are shown shows only this carrier. While only some
+	 * carriers are shown, it removes the carrier, and clicking the last carrier shows all carriers
+	 * again.
 	 */
-	function toggleCarrierFocus(carrier: string) {
-		if (selection.carriers.length === 1 && selection.carriers[0] === carrier) {
+	function clickCarrier(carrier: string) {
+		const action = carrierClickAction();
+		if (action === 'reset') {
 			selection.carriers = [...carriers];
-		} else {
+		} else if (action === 'focus') {
 			selection.carriers = [carrier];
+		} else {
+			selection.carriers = selection.carriers.filter((c) => c !== carrier);
 		}
 	}
 
+	/**
+	 * Clicking a carrier focuses, removes or resets carriers (see `clickCarrier`). Clicking a
+	 * technology adds all its carriers that are not shown yet, together with their technologies.
+	 */
 	function onNodeClick(node: RawSankeyNode) {
-		if (carriers.includes(node.label)) toggleCarrierFocus(node.label);
+		if (carriers.includes(node.label)) {
+			clickCarrier(node.label);
+		} else {
+			addCarriers(getTechnologyCarriers(node));
+		}
 	}
 
-	/** Add a carrier that is not shown yet, keeping the order of all carriers. */
-	function onLegendClick(item: LegendItem) {
-		selection.carriers = carriers.filter(
-			(carrier) => carrier === item.carrier || selection.carriers.includes(carrier)
+	/** Hint shown in the tooltip of a node, telling what clicking it does */
+	function getNodeClickHint(node: RawSankeyNode): string | null {
+		if (carriers.includes(node.label)) {
+			return {
+				focus: 'Click to show only this carrier',
+				remove: 'Click to remove this carrier',
+				reset: 'Click to show all carriers'
+			}[carrierClickAction()];
+		}
+		const missing = [...new Set(getTechnologyCarriers(node))].filter(
+			(carrier) => carriers.includes(carrier) && !selection.carriers.includes(carrier)
 		);
+		return missing.length ? `Click to add ${missing.join(', ')}` : null;
+	}
+
+	/**
+	 * The input, output and reference carriers of the technologies of a node. In the carrier view,
+	 * a node can stand for several merged technologies, whose labels are joined by ", ".
+	 */
+	function getTechnologyCarriers(node: RawSankeyNode): string[] {
+		const detail = selection.solution?.detail;
+		if (!detail) return [];
+		const technologies = node.label
+			.split(', ')
+			.filter((tech) => detail.system.set_technologies.includes(tech));
+		return technologies.flatMap((tech) => [
+			...(detail.carriers_input[tech] ?? []),
+			...(detail.carriers_output[tech] ?? []),
+			...(detail.reference_carrier[tech] ? [detail.reference_carrier[tech]] : [])
+		]);
+	}
+
+	/** Add carriers that are not shown yet, keeping the order of all carriers. */
+	function addCarriers(added: string[]) {
+		if (added.every((carrier) => selection.carriers.includes(carrier))) return;
+		selection.carriers = carriers.filter(
+			(carrier) => added.includes(carrier) || selection.carriers.includes(carrier)
+		);
+	}
+
+	function onLegendClick(item: LegendItem) {
+		addCarriers([item.carrier]);
 	}
 
 	function getContextMenuItems(node: RawSankeyNode) {
@@ -181,6 +237,26 @@
 
 	//#endregion
 </script>
+
+{#snippet legendHelp()}
+	<div class="text-sm">
+		<p class="font-bold">Legend</p>
+		<ul class="list-disc ps-5">
+			<li>Click on a carrier to zoom to it in the diagram.</li>
+			<li>Click on a struck-through carrier to add it.</li>
+		</ul>
+		<p class="mt-2 font-bold">Diagram</p>
+		<ul class="list-disc ps-5">
+			<li>Click on a carrier to show only this carrier.</li>
+			<li>Click on a technology to add its other carriers.</li>
+			<li>
+				While only some carriers are shown, click on a carrier to remove it. Click on the last
+				carrier to show all carriers again.
+			</li>
+			<li>Hover over a node to see its flows and what clicking it does.</li>
+		</ul>
+	</div>
+{/snippet}
 
 <DiagramPage
 	pageTitle="The Energy System"
@@ -301,8 +377,9 @@
 				{legendItems}
 				{getContextMenuItems}
 				{onNodeClick}
+				{getNodeClickHint}
 				{onLegendClick}
-				legendHelpText="Click on a carrier to zoom to it in the diagram. Click on a struck-through carrier to add it. Click on a carrier in the diagram to show only this carrier, click it again to show all carriers."
+				legendHelpText={legendHelp}
 				bind:this={diagram}
 			/>
 		{/if}
