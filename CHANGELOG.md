@@ -2,6 +2,11 @@
 
 ## v0.9.17 (2026-12-08)
 
+- Release v0.9.17
+- add click interactions to expand and reduce carriers in the energy system sankey diagram
+
+## v0.9.17 (2026-12-08)
+
 - add click interactions to expand and reduce carriers in the energy system sankey diagram
 
 ## v0.9.16 (2026-12-04)
