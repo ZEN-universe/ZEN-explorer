@@ -2,6 +2,12 @@
 
 ## v0.9.18 (2026-12-08)
 
+- Release v0.9.18
+- update dependencies to fix security vulnerabilities
+- Release v0.9.17
+
+## v0.9.18 (2026-12-08)
+
 - update dependencies to fix security vulnerabilities
 - Release v0.9.17
 
