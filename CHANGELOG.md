@@ -1,5 +1,10 @@
 # Changelog
 
+## v0.9.19 (2026-12-09)
+
+- add carrier new-tab links, keep carrier when switching pages, and more chart context menus
+- Release v0.9.18
+
 ## v0.9.18 (2026-12-08)
 
 - Release v0.9.18
