@@ -48,82 +48,69 @@ jobs:
       needs.check-release-trigger.outputs.is_release_merge == 'false'
     outputs:
       has_changes: ${{ steps.check.outputs.has_changes }}
+      next_version: ${{ steps.check.outputs.next_version }}
+      changelog_message: ${{ steps.check.outputs.changelog_message }}
     steps:
       - name: Checkout code
         uses: actions/checkout@v6
         with:
-          fetch-depth: 0 # Fetch all history to get all tags
+          fetch-depth: 0 # Fetch all history to find the last release commit
 
       - name: Check for changes since last release
         id: check
         run: |
-          # Get the latest tag
-          latest_tag=$(git describe --tags --abbrev=0)
-          echo "Latest tag: $latest_tag"
+          # The last release is found from its "Release vX.Y.Z" commit on main, not from its tag:
+          # the tag is created by the "publish" job, which runs at the same time as this job when
+          # a release PR is merged. Relying on the tag made this job sometimes see the previous
+          # release, which led to duplicate or empty release PRs.
+          release_subject='^(Release v[0-9]+\.[0-9]+\.[0-9]+|Update package\.json version and CHANGELOG\.md for v[0-9]+\.[0-9]+\.[0-9]+)$'
+          last_release=$(git log -1 --format=%H -E --grep="$release_subject")
+          echo "Last release commit: ${last_release:-none}"
+          range="${last_release:+$last_release..}HEAD"
 
-          # Check if there are any commits since the latest tag
-          if git log $latest_tag..HEAD --oneline | grep -q .; then
-            echo "There are changes since the last release."
-            echo "has_changes=true" >> $GITHUB_OUTPUT
-          else
+          # Changes since the last release, without merge commits and release commits
+          commits=$(git log "$range" --no-merges --format=%s | grep -Ev "$release_subject" | sed 's/^/- /' || true)
+          echo "Commits since last release:"
+          echo "$commits"
+
+          if [[ -z "$commits" ]]; then
             echo "No changes since the last release."
             echo "has_changes=false" >> $GITHUB_OUTPUT
+            exit 0
           fi
+          echo "has_changes=true" >> $GITHUB_OUTPUT
+
+          # The next version is a patch increment of the version in package.json, which the
+          # release commit has set to the version of the last release.
+          version=$(jq -r .version package.json)
+          IFS='.' read -r major minor patch <<< "$version"
+          next_version="v$major.$minor.$((patch + 1))"
+          echo "Current version: $version, next version: $next_version"
+          echo "next_version=$next_version" >> $GITHUB_OUTPUT
+
+          {
+            echo "changelog_message<<EOF"
+            echo "$commits"
+            echo "EOF"
+          } >> $GITHUB_OUTPUT
 
   create-release-pr:
     name: Create Release PR
     runs-on: ubuntu-latest
     needs: has-changes-since-last-release
     if: needs.has-changes-since-last-release.outputs.has_changes == 'true'
+    env:
+      NEXT_VERSION: ${{ needs.has-changes-since-last-release.outputs.next_version }}
+      CHANGELOG_MESSAGE: ${{ needs.has-changes-since-last-release.outputs.changelog_message }}
     steps:
       - name: Checkout code
         uses: actions/checkout@v6
         with:
-          fetch-depth: 0 # Fetch all history to get all tags
-
-      - name: Determine next version number
-        id: version
-        run: |
-          # Get the latest tag
-          latest_tag=$(git describe --tags --abbrev=0)
-          echo "Latest tag: $latest_tag"
-
-          # Extract the version number from the tag
-          version=${latest_tag#v}
-          echo "Current version: $version"
-
-          # Split the version into major, minor, and patch
-          IFS='.' read -r major minor patch <<< "$version"
-
-          # Increment the patch version
-          patch=$((patch + 1))
-
-          # Construct the next version number and store it for later steps
-          next_version="v$major.$minor.$patch"
-          echo "Next version: $next_version"
-          echo "next_version=$next_version" >> $GITHUB_OUTPUT
-
-      - name: Generate CHANGELOG message
-        id: message
-        run: |
-          # Get the commit messages since the last tag
-          latest_tag=$(git describe --tags --abbrev=0)
-          echo "Latest tag: $latest_tag"
-
-          # Get the commit messages since the last tag
-          commits=$(git log $latest_tag..HEAD --pretty=format:"- %s" --no-merges)
-          echo "Commits since last tag:"
-          echo "$commits"
-
-          # Store the commit messages for later steps
-          echo "changelog_message<<EOF" >> $GITHUB_OUTPUT
-          echo "$commits" >> $GITHUB_OUTPUT
-          echo "EOF" >> $GITHUB_OUTPUT
+          fetch-depth: 0
 
       - name: Bump package.json using npm
         run: |
-          version="${{ steps.version.outputs.next_version }}"
-          version="${version#v}"
+          version="${NEXT_VERSION#v}"
           sed -i "s/\"version\": \".*\"/\"version\": \"$version\"/" package.json
           npm install
 
@@ -131,8 +118,8 @@ jobs:
         run: |
           # Construct heading and the changelog message
           date=$(date +%Y-%m-%d)
-          heading="## ${{ steps.version.outputs.next_version }} ($date)"
-          message="${{ steps.message.outputs.changelog_message }}"
+          heading="## $NEXT_VERSION ($date)"
+          message="$CHANGELOG_MESSAGE"
 
           # Update CHANGELOG.md with the new version and description
           git checkout origin/main -- CHANGELOG.md
@@ -142,11 +129,11 @@ jobs:
       - name: Create Release PR
         uses: peter-evans/create-pull-request@v8
         with:
-          commit-message: 'Release ${{ steps.version.outputs.next_version }}'
-          title: 'Release ${{ steps.version.outputs.next_version }}'
-          body: '${{ steps.message.outputs.changelog_message }}'
+          commit-message: 'Release ${{ env.NEXT_VERSION }}'
+          title: 'Release ${{ env.NEXT_VERSION }}'
+          body: ${{ env.CHANGELOG_MESSAGE }}
           base: main
-          branch: 'release/${{ steps.version.outputs.next_version }}'
+          branch: 'release/${{ env.NEXT_VERSION }}'
           labels: release
           sign-commits: true
 
