@@ -1,5 +1,9 @@
 # Changelog
 
+## v0.9.20 (2026-12-09)
+
+- fix release workflow creating duplicate and empty release PRs
+
 ## v0.9.19 (2026-12-09)
 
 - add carrier new-tab links, keep carrier when switching pages, and more chart context menus
