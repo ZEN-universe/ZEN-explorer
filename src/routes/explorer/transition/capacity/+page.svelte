@@ -246,7 +246,7 @@
 		const solution = findSolutionBySuffix(selection.solutions, datasets[datasetIndex].stack);
 		if (!solution || !selection.carrier) return [];
 
-		return [
+		const items: ContextMenuItem[] = [
 			{
 				label: `Go to The Transition Pathway - Production`,
 				href: addParametersToPath('/explorer/transition/production/', {
@@ -278,6 +278,39 @@
 				})
 			}
 		];
+
+		// When aggregating by technology, each dataset is a node (or an edge for transport).
+		const node = datasets[datasetIndex].label;
+		if (
+			selection.aggregation === 'technology' &&
+			selection.technologyType !== 'transport' &&
+			node
+		) {
+			items.push({
+				label: `Go to The Energy Balance - Nodal (Node: ${node})`,
+				href: addParametersToPath('/explorer/energy_balance/nodal/', {
+					[QUERY_PARAM_KEYS.solution]: solution.solution_name ?? null,
+					[QUERY_PARAM_KEYS.scenario]: solution.scenario_name ?? null,
+					[QUERY_PARAM_KEYS.carrier]: selection.carrier,
+					[QUERY_PARAM_KEYS.year]: year,
+					[QUERY_PARAM_KEYS.node]: node
+				})
+			});
+		}
+
+		if (selection.technologyType === 'storage') {
+			items.push({
+				label: 'Go to The Energy Balance - Storage',
+				href: addParametersToPath('/explorer/energy_balance/storage/', {
+					[QUERY_PARAM_KEYS.solution]: solution.solution_name ?? null,
+					[QUERY_PARAM_KEYS.scenario]: solution.scenario_name ?? null,
+					[QUERY_PARAM_KEYS.carrier]: selection.carrier,
+					[QUERY_PARAM_KEYS.year]: year
+				})
+			});
+		}
+
+		return items;
 	}
 
 	// ======================================
@@ -383,6 +416,7 @@
 					disabled={fetching || solutionLoading}
 					urlParam={QUERY_PARAM_KEYS.carrier}
 					unsetIfInvalid
+					newTabLinks
 				>
 					{#snippet helpText()}
 						Select the energy carrier for which to view results. Only capacities of technologies

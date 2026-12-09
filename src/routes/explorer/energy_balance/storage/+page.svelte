@@ -15,7 +15,7 @@
 	import ErrorMessage from '$components/ErrorMessage.svelte';
 	import Radio from '$components/forms/Radio.svelte';
 
-	import { useURLParams } from '$lib/queryParams.svelte';
+	import { QUERY_PARAM_KEYS, useURLParams } from '$lib/queryParams.svelte';
 	import { fetchFullTs } from '$lib/temple';
 	import { removeDuplicates } from '$lib/utils';
 	import { resetColorState } from '$lib/colors';
@@ -328,7 +328,8 @@
 					placeholder="Select a carrier"
 					error={selection.carrier === null ? 'Please select a carrier' : undefined}
 					disabled={fetching || solutionLoading}
-					urlParam="car"
+					urlParam={QUERY_PARAM_KEYS.carrier}
+					newTabLinks
 				></Dropdown>
 				{#if selection.carrier !== null}
 					<Dropdown
@@ -338,7 +339,7 @@
 						placeholder="Select a year"
 						error={selection.year === null ? 'Please select a year' : undefined}
 						disabled={fetching || solutionLoading}
-						urlParam="year"
+						urlParam={QUERY_PARAM_KEYS.year}
 					></Dropdown>
 				{/if}
 				{#if selection.carrier !== null && selection.year !== null}
@@ -347,7 +348,7 @@
 						bind:value={selection.windowSize}
 						label="Smoothing Window Size"
 						disabled={fetching || solutionLoading}
-						urlParam="window"
+						urlParam={QUERY_PARAM_KEYS.smoothing_window_size}
 					>
 						{#snippet helpText()}
 							Visualize the rolling average of hourly values over a longer time period.

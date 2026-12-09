@@ -36,6 +36,11 @@
 		onClickLegend?: (item: LegendItem, chart: BaseChart, activateOnlyOneItem: boolean) => void;
 		onClickBar?: (label: string, datasetIndex: number) => void;
 		getContextMenuItems?: (year: string, datasetIndex: number) => ContextMenuItem[];
+		/**
+		 * Whether the context menu only opens on a chart element (e.g. a bar). Set to false for line
+		 * charts, whose thin lines are hard to hit: the menu then opens for the nearest element.
+		 */
+		contextMenuIntersect?: boolean;
 	}
 
 	let {
@@ -57,7 +62,8 @@
 		resetLegendState,
 		onClickLegend,
 		onClickBar,
-		getContextMenuItems
+		getContextMenuItems,
+		contextMenuIntersect = true
 	}: Props = $props();
 
 	let captureScreenshot: boolean = $state(false);
@@ -387,7 +393,12 @@
 
 	async function openContextMenu(event: MouseEvent) {
 		if (!chart || !getContextMenuItems || !labels) return;
-		const res = chart.getElementsAtEventForMode(event, 'nearest', { intersect: true }, false);
+		const res = chart.getElementsAtEventForMode(
+			event,
+			'nearest',
+			{ intersect: contextMenuIntersect },
+			false
+		);
 		if (res.length === 0) {
 			return;
 		}

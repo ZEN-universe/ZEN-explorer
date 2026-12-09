@@ -314,7 +314,31 @@
 	function getContextMenuItems(year: string, datasetIndex: number): ContextMenuItem[] {
 		const solution = findSolutionBySuffix(selection.solutions, datasets[datasetIndex].stack);
 		if (!selection.carrier || !solution) return [];
-		return [
+		// The capacity page only lists carriers that are the reference carrier of a technology.
+		const carrier = selection.carrier;
+		const hasCapacities = selection.solutions.some((s) =>
+			Object.values(s?.detail.reference_carrier ?? {}).includes(carrier)
+		);
+		const items: ContextMenuItem[] = [
+			{
+				label: `Go to The Transition Pathway - Capacity`,
+				href: addParametersToPath('/explorer/transition/capacity/', {
+					[QUERY_PARAM_KEYS.solutions]:
+						selection.solutions.map((s) => s?.solution_name).join('~') || null,
+					[QUERY_PARAM_KEYS.scenarios]:
+						selection.solutions.map((s) => s?.scenario_name).join('~') || null,
+					[QUERY_PARAM_KEYS.carrier]: selection.carrier
+				})
+			},
+			{
+				label: `Go to The Map - Production`,
+				href: addParametersToPath('/explorer/map/production/', {
+					[QUERY_PARAM_KEYS.solution]: solution.solution_name || '',
+					[QUERY_PARAM_KEYS.scenario]: solution.scenario_name || '',
+					[QUERY_PARAM_KEYS.carrier]: selection.carrier,
+					[QUERY_PARAM_KEYS.year]: year
+				})
+			},
 			{
 				label: `Go to The Energy Balance - Nodal`,
 				href: addParametersToPath('/explorer/energy_balance/nodal/', {
@@ -334,6 +358,7 @@
 					}) + `#${selection.carrier}`
 			}
 		];
+		return hasCapacities ? items : items.slice(1);
 	}
 
 	//#endregion
@@ -341,7 +366,10 @@
 	//#region Fetch data
 
 	$effect(() => {
-		selection.solutions;
+		// Track each solution/scenario, not just the array reference: changing a
+		// scenario replaces an element of the array, which would otherwise not
+		// re-trigger this effect.
+		selection.solutions.map((s) => (s ? `${s.solution_name}.${s.scenario_name}` : null));
 		selection.carrier;
 		untrack(fetchData);
 	});
@@ -401,6 +429,12 @@
 					disabled={solutionLoading || fetching}
 					urlParam={QUERY_PARAM_KEYS.carrier}
 					unsetIfInvalid
+					newTabLinks
+					newTabResetParams={[
+						QUERY_PARAM_KEYS.conversionTechnologies,
+						QUERY_PARAM_KEYS.storageTechnologies,
+						QUERY_PARAM_KEYS.transportTechnologies
+					]}
 				></Dropdown>
 			</FilterSection>
 			{#if selection.carrier !== null}

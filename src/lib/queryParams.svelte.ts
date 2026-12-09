@@ -132,7 +132,13 @@ function buildURL(params: URLParams, base_url?: string): URL {
 	return url;
 }
 
-export function addCurrentSolutionToURL(
+/**
+ * Parameters that mean the same on every page that uses them, so they are carried over when
+ * switching between pages with the navigation bar.
+ */
+const SHARED_PARAM_KEYS = [QUERY_PARAM_KEYS.carrier, QUERY_PARAM_KEYS.year, QUERY_PARAM_KEYS.node];
+
+export function addCurrentSelectionToURL(
 	url?: Pathname,
 	hasMultipleSolutions: boolean = false
 ): string {
@@ -151,7 +157,19 @@ export function addCurrentSolutionToURL(
 		params['scenario'] = singleScenario || multipleScenarios[0] || '';
 	}
 
+	for (const key of SHARED_PARAM_KEYS) {
+		params[key] = getURLParam(key);
+	}
+
 	return buildURL(params, url).href;
+}
+
+/**
+ * The URL of the current page with some parameters changed, e.g. to open the current page with
+ * another carrier in a new tab. Parameters set to `null` are removed.
+ */
+export function getCurrentURLWithParams(params: URLParams): string {
+	return buildURL(params).href;
 }
 
 export function addParametersToPath(

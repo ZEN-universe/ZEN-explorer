@@ -16,6 +16,11 @@
 		value: T | null;
 		hasError?: boolean;
 		onUpdate: (value: T) => void;
+		/**
+		 * If given, options are rendered as links to this URL, so that they can be opened in a new
+		 * tab with Ctrl/Cmd+click, middle click, or the browser's context menu.
+		 */
+		getOptionHref?: (value: string) => string;
 	}
 	let {
 		id,
@@ -26,7 +31,8 @@
 		options,
 		value = $bindable(multiple ? ([] as string[]) : null) as T | null,
 		hasError = false,
-		onUpdate
+		onUpdate,
+		getOptionHref
 	}: Props = $props();
 
 	let open: boolean = $state(false);
@@ -78,6 +84,13 @@
 		onUpdate(value as T);
 	}
 
+	function clickOptionLink(event: MouseEvent, value: string) {
+		// Let the browser open the link in a new tab or window when a modifier key is held.
+		if (event.ctrlKey || event.metaKey || event.shiftKey || event.button !== 0) return;
+		event.preventDefault();
+		selectOption(value);
+	}
+
 	function deselectOption(event: Event, deselectedValue: string) {
 		event.stopPropagation();
 		selectOption(deselectedValue);
@@ -123,6 +136,17 @@
 		onUpdate(value as T);
 	});
 </script>
+
+{#snippet optionContent(option: Option)}
+	<span class="block truncate">{option.text}</span>
+	{#if isSelected(option)}
+		<span
+			class="absolute inset-y-0 right-0 flex items-center pr-2 text-gray-600 dark:text-gray-300"
+		>
+			<i class="bi bi-check-lg"></i>
+		</span>
+	{/if}
+{/snippet}
 
 <input type="hidden" bind:value {id} />
 <div class="relative mb-2" bind:this={container}>
@@ -190,7 +214,7 @@
 	{#if open}
 		<div
 			class={[
-				'absolute z-10 max-h-60 w-full overflow-auto py-1 focus:outline-none',
+				'absolute z-10 max-h-[min(60vh,36rem)] w-full overflow-auto py-1 focus:outline-none',
 				'flex flex-col items-start',
 				'bg-white dark:bg-gray-800',
 				'rounded-md shadow-lg ring-1 shadow-black/20 ring-black dark:shadow-white/10 dark:ring-gray-400'
@@ -199,29 +223,48 @@
 			transition:slide={{ duration: 300 }}
 		>
 			{#each options as option (option.value)}
-				<button
-					class={[
-						'relative w-full cursor-pointer py-2 pr-6 pl-2 text-left select-none',
-						isSelected(option)
-							? 'bg-blue-200 hover:bg-blue-300 dark:bg-blue-800 dark:hover:bg-blue-700'
-							: 'hover:bg-gray-100 dark:hover:bg-gray-700'
-					]}
-					onpointerdown={(event) => event.preventDefault()}
-					onclick={() => selectOption(option.value)}
-					onblur={loseFocus}
-					role="option"
-					aria-selected={isSelected(option)}
-					aria-label={option.text}
-				>
-					<span class="block truncate">{option.text}</span>
-					{#if isSelected(option)}
-						<span
-							class="absolute inset-y-0 right-0 flex items-center pr-2 text-gray-600 dark:text-gray-300"
-						>
-							<i class="bi bi-check-lg"></i>
-						</span>
-					{/if}
-				</button>
+				{@const optionClass = [
+					'relative block w-full cursor-pointer py-2 pr-6 pl-2 text-left select-none',
+					isSelected(option)
+						? 'bg-blue-200 hover:bg-blue-300 dark:bg-blue-800 dark:hover:bg-blue-700'
+						: 'hover:bg-gray-100 dark:hover:bg-gray-700'
+				]}
+				{#if getOptionHref}
+					<!-- Full URL of the current page with another value, opened in a new tab -->
+					<!-- eslint-disable svelte/no-navigation-without-resolve -->
+					<a
+						class={optionClass}
+						href={getOptionHref(option.value)}
+						title="Ctrl+click or right-click to open in a new tab"
+						onpointerdown={(event) => event.preventDefault()}
+						onclick={(event) => clickOptionLink(event, option.value)}
+						onkeydown={(event) => {
+							if (event.key === ' ') {
+								event.preventDefault();
+								selectOption(option.value);
+							}
+						}}
+						onblur={loseFocus}
+						role="option"
+						aria-selected={isSelected(option)}
+						aria-label={option.text}
+					>
+						{@render optionContent(option)}
+					</a>
+					<!-- eslint-enable svelte/no-navigation-without-resolve -->
+				{:else}
+					<button
+						class={optionClass}
+						onpointerdown={(event) => event.preventDefault()}
+						onclick={() => selectOption(option.value)}
+						onblur={loseFocus}
+						role="option"
+						aria-selected={isSelected(option)}
+						aria-label={option.text}
+					>
+						{@render optionContent(option)}
+					</button>
+				{/if}
 			{/each}
 		</div>
 	{/if}

@@ -2,7 +2,7 @@
 	import { page } from '$app/state';
 	import { resolve } from '$app/paths';
 	import type { Pathname } from '$app/types';
-	import { addCurrentSolutionToURL } from '$lib/queryParams.svelte';
+	import { addCurrentSelectionToURL } from '$lib/queryParams.svelte';
 	import ToggleThemeButton from './ToggleThemeButton.svelte';
 
 	const transition_urls: Record<string, Pathname> = {
@@ -53,7 +53,7 @@
 									'hover:text-gray-600 dark:hover:text-gray-400',
 									currentPage == url && 'border-b-2 pb-1'
 								]}
-								href={addCurrentSolutionToURL(url, true)}>{title}</a
+								href={addCurrentSelectionToURL(url, true)}>{title}</a
 							>
 						</li>
 					{/each}
@@ -69,7 +69,7 @@
 									'hover:text-gray-600 dark:hover:text-gray-400',
 									currentPage == url && 'border-b-2 pb-1'
 								]}
-								href={addCurrentSolutionToURL(url, false)}>{title}</a
+								href={addCurrentSelectionToURL(url, false)}>{title}</a
 							>
 						</li>
 					{/each}
@@ -81,7 +81,7 @@
 						'text-lg font-semibold hover:text-gray-600 dark:hover:text-gray-400',
 						currentPage == '/explorer/energy_system/' && 'border-b-2 pb-1'
 					]}
-					href={addCurrentSolutionToURL('/explorer/energy_system/', false)}>The Energy System</a
+					href={addCurrentSelectionToURL('/explorer/energy_system/', false)}>The Energy System</a
 				>
 			</li>
 			<li>
@@ -94,7 +94,7 @@
 									'text-lg font-semibold hover:text-gray-600 dark:hover:text-gray-400',
 									currentPage == url && 'border-b-2 pb-1'
 								]}
-								href={addCurrentSolutionToURL(url, false)}>{title}</a
+								href={addCurrentSelectionToURL(url, false)}>{title}</a
 							>
 						</li>
 					{/each}
@@ -168,7 +168,7 @@
 		<div class="mb-4">
 			{#each Object.entries(transition_urls) as [title, url] (title)}
 				<a
-					href={addCurrentSolutionToURL(url, true)}
+					href={addCurrentSelectionToURL(url, true)}
 					class="block rounded-md px-3 py-2 text-base font-medium hover:bg-gray-200 dark:hover:bg-gray-700"
 					>{title}</a
 				>
@@ -178,14 +178,14 @@
 		<div class="mb-4">
 			{#each Object.entries(energy_balance_urls) as [title, url] (title)}
 				<a
-					href={addCurrentSolutionToURL(url, false)}
+					href={addCurrentSelectionToURL(url, false)}
 					class="block rounded-md px-3 py-2 text-base font-medium hover:bg-gray-200 dark:hover:bg-gray-700"
 					>{title}</a
 				>
 			{/each}
 		</div>
 		<a
-			href={addCurrentSolutionToURL('/explorer/energy_system/', false)}
+			href={addCurrentSelectionToURL('/explorer/energy_system/', false)}
 			class="mb-4 block rounded-md px-3 py-2 text-base font-medium hover:bg-gray-200 dark:hover:bg-gray-700"
 			>The Energy System</a
 		>
@@ -193,7 +193,7 @@
 		<div class="mb-4">
 			{#each Object.entries(map_urls) as [title, url] (title)}
 				<a
-					href={addCurrentSolutionToURL(url, false)}
+					href={addCurrentSelectionToURL(url, false)}
 					class="block rounded-md px-3 py-2 text-base font-medium hover:bg-gray-200 dark:hover:bg-gray-700"
 					>{title}</a
 				>

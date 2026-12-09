@@ -153,6 +153,8 @@
 
 	function getContextMenuItems(node: RawSankeyNode) {
 		if (!selection.solution || !selection.year || !carriers.includes(node.label)) return [];
+		// The nodal energy balance shows a single node: pass it on if only one node is shown.
+		const singleNode = selection.nodes.length === 1 ? selection.nodes[0] : null;
 		return [
 			{
 				label: `Go to The Transition Pathway - Production (year: ${selection.year}, carrier: ${node.label})`,
@@ -162,6 +164,27 @@
 					[QUERY_PARAM_KEYS.carrier]: node.label,
 					[QUERY_PARAM_KEYS.activeSolution]: generateSolutionSuffix(selection.solution),
 					[QUERY_PARAM_KEYS.activeYear]: selection.year.toString()
+				})
+			},
+			{
+				label:
+					`Go to The Energy Balance - Nodal (year: ${selection.year}, carrier: ${node.label}` +
+					(singleNode ? `, node: ${singleNode})` : ')'),
+				href: addParametersToPath('/explorer/energy_balance/nodal/', {
+					[QUERY_PARAM_KEYS.solution]: selection.solution.solution_name,
+					[QUERY_PARAM_KEYS.scenario]: selection.solution.scenario_name,
+					[QUERY_PARAM_KEYS.carrier]: node.label,
+					[QUERY_PARAM_KEYS.year]: selection.year.toString(),
+					[QUERY_PARAM_KEYS.node]: singleNode
+				})
+			},
+			{
+				label: `Go to The Map - Production (year: ${selection.year}, carrier: ${node.label})`,
+				href: addParametersToPath('/explorer/map/production/', {
+					[QUERY_PARAM_KEYS.solution]: selection.solution.solution_name,
+					[QUERY_PARAM_KEYS.scenario]: selection.solution.scenario_name,
+					[QUERY_PARAM_KEYS.carrier]: node.label,
+					[QUERY_PARAM_KEYS.year]: selection.year.toString()
 				})
 			}
 		];

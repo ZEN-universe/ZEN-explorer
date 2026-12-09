@@ -10,7 +10,9 @@
 	import { fetchEnergyBalance, fetchUnit } from '$lib/temple';
 	import { getVariableName } from '$lib/variables';
 	import { resetColorState } from '$lib/colors';
-	import { QUERY_PARAM_KEYS, useURLParams } from '$lib/queryParams.svelte';
+	import { addParametersToPath, QUERY_PARAM_KEYS, useURLParams } from '$lib/queryParams.svelte';
+	import { generateSolutionSuffix } from '$lib/compareSolutions.svelte';
+	import type { ContextMenuItem } from '$components/ContextMenu.svelte';
 	import DiagramPage from '$components/DiagramPage.svelte';
 	import ChartButtons from '$components/ChartButtons.svelte';
 	import Spinner from '$components/Spinner.svelte';
@@ -200,6 +202,46 @@
 
 	//#endregion
 
+	//#region Context menu
+
+	function getContextMenuItems(): ContextMenuItem[] {
+		const { solution, carrier, year } = selection;
+		if (!solution || !carrier || !year) return [];
+
+		return [
+			{
+				label: 'Go to The Transition Pathway - Production',
+				href: addParametersToPath('/explorer/transition/production/', {
+					[QUERY_PARAM_KEYS.solutions]: solution.solution_name,
+					[QUERY_PARAM_KEYS.scenarios]: solution.scenario_name,
+					[QUERY_PARAM_KEYS.carrier]: carrier,
+					[QUERY_PARAM_KEYS.activeSolution]: generateSolutionSuffix(solution),
+					[QUERY_PARAM_KEYS.activeYear]: year
+				})
+			},
+			{
+				label: 'Go to The Map - Production',
+				href: addParametersToPath('/explorer/map/production/', {
+					[QUERY_PARAM_KEYS.solution]: solution.solution_name,
+					[QUERY_PARAM_KEYS.scenario]: solution.scenario_name,
+					[QUERY_PARAM_KEYS.carrier]: carrier,
+					[QUERY_PARAM_KEYS.year]: year
+				})
+			},
+			{
+				label: 'Go to The Energy System',
+				href:
+					addParametersToPath('/explorer/energy_system/', {
+						[QUERY_PARAM_KEYS.solution]: solution.solution_name,
+						[QUERY_PARAM_KEYS.scenario]: solution.scenario_name,
+						[QUERY_PARAM_KEYS.year]: year
+					}) + `#${carrier}`
+			}
+		];
+	}
+
+	//#endregion
+
 	//#region Fetch data
 
 	$effect(() => {
@@ -322,6 +364,7 @@
 					urlParam={QUERY_PARAM_KEYS.carrier}
 					unsetIfInvalid
 					default={null}
+					newTabLinks
 				></Dropdown>
 				{#if selection.carrier !== null}
 					<Dropdown
@@ -405,6 +448,8 @@
 				{plotName}
 				zoom={true}
 				bind:zoomLevel
+				{getContextMenuItems}
+				contextMenuIntersect={false}
 				bind:this={plot}
 			></Chart>
 			{#if dualsDatasetsLength > 0}

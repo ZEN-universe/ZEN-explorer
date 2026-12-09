@@ -85,6 +85,29 @@
 			}
 		];
 
+		// The capacity map only lists carriers that are the reference carrier of a technology.
+		if (Object.values(selectedSolution.detail.reference_carrier).includes(selectedCarrier)) {
+			items.push({
+				label: 'Go to The Map - Capacity',
+				href: addParametersToPath('/explorer/map/capacity/', {
+					[QUERY_PARAM_KEYS.solution]: selectedSolution.solution_name,
+					[QUERY_PARAM_KEYS.scenario]: selectedSolution.scenario_name,
+					[QUERY_PARAM_KEYS.carrier]: selectedCarrier,
+					[QUERY_PARAM_KEYS.year]: selectedYear.toString()
+				})
+			});
+		}
+
+		items.push({
+			label: 'Go to The Energy System',
+			href:
+				addParametersToPath('/explorer/energy_system/', {
+					[QUERY_PARAM_KEYS.solution]: selectedSolution.solution_name,
+					[QUERY_PARAM_KEYS.scenario]: selectedSolution.scenario_name,
+					[QUERY_PARAM_KEYS.year]: selectedYear.toString()
+				}) + `#${selectedCarrier}`
+		});
+
 		if (pie) {
 			items.push({
 				label: `Go to The Energy Balance - Nodal (Node: ${pie.label})`,
@@ -173,6 +196,7 @@
 					disabled={fetching || solutionLoading}
 					urlParam={QUERY_PARAM_KEYS.carrier}
 					unsetIfInvalid
+					newTabLinks
 				></Dropdown>
 				{#if selectedCarrier !== null}
 					<Radio

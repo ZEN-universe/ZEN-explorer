@@ -2,7 +2,7 @@
 	import FilterLabel from '$components/FilterLabel.svelte';
 	import { onMount, tick, type Snippet } from 'svelte';
 	import Select from './Select.svelte';
-	import { getURLParam, updateURLParam } from '$lib/queryParams.svelte';
+	import { getCurrentURLWithParams, getURLParam, updateURLParam } from '$lib/queryParams.svelte';
 
 	interface Props {
 		options: ({ label: string; value: string } | string)[];
@@ -16,6 +16,13 @@
 		unsetIfInvalid?: boolean;
 		default?: string | null;
 		onUpdate?: (value: string | null) => void;
+		/**
+		 * Render options as links to the current page with this option selected, so they can be
+		 * opened in a new tab (Ctrl/Cmd+click, middle click, right-click). Requires `urlParam`.
+		 */
+		newTabLinks?: boolean;
+		/** URL parameters that depend on this value and are dropped from the new tab's URL. */
+		newTabResetParams?: string[];
 	}
 
 	let {
@@ -29,9 +36,21 @@
 		urlParam,
 		unsetIfInvalid = false,
 		default: defaultValue = null,
-		onUpdate = () => {}
+		onUpdate = () => {},
+		newTabLinks = false,
+		newTabResetParams = []
 	}: Props = $props();
 	const formId = $props.id();
+
+	let getOptionHref = $derived.by(() => {
+		if (!newTabLinks || urlParam === undefined) return undefined;
+		const param = urlParam;
+		return (optionValue: string) =>
+			getCurrentURLWithParams({
+				...Object.fromEntries(newTabResetParams.map((key) => [key, null])),
+				[param]: optionValue
+			});
+	});
 
 	// Transform options to uniform format
 	let options = $derived.by(() => {
@@ -83,6 +102,7 @@
 		{disabled}
 		hasError={!!error}
 		{onUpdate}
+		{getOptionHref}
 	></Select>
 {/if}
 

@@ -113,8 +113,29 @@
 					[QUERY_PARAM_KEYS.scenarios]: selectedSolution.scenario_name,
 					[QUERY_PARAM_KEYS.carrier]: selectedCarrier
 				})
+			},
+			{
+				label: 'Go to The Map - Production',
+				href: addParametersToPath('/explorer/map/production/', {
+					[QUERY_PARAM_KEYS.solution]: selectedSolution.solution_name,
+					[QUERY_PARAM_KEYS.scenario]: selectedSolution.scenario_name,
+					[QUERY_PARAM_KEYS.carrier]: selectedCarrier,
+					[QUERY_PARAM_KEYS.year]: selectedYear.toString()
+				})
 			}
 		];
+
+		if (selectedTechnologyType === 'storage') {
+			items.push({
+				label: 'Go to The Energy Balance - Storage',
+				href: addParametersToPath('/explorer/energy_balance/storage/', {
+					[QUERY_PARAM_KEYS.solution]: selectedSolution.solution_name,
+					[QUERY_PARAM_KEYS.scenario]: selectedSolution.scenario_name,
+					[QUERY_PARAM_KEYS.carrier]: selectedCarrier,
+					[QUERY_PARAM_KEYS.year]: selectedYear.toString()
+				})
+			});
+		}
 
 		if (pie) {
 			items.push({
@@ -205,6 +226,7 @@
 					disabled={fetching || solutionLoading}
 					unsetIfInvalid
 					urlParam={QUERY_PARAM_KEYS.carrier}
+					newTabLinks
 				></Dropdown>
 				{#if selectedCarrier !== null}
 					<Radio
